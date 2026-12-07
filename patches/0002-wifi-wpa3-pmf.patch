@@ -1,0 +1,16 @@
+diff --git a/components/wifi-manager/network_wifi.c b/components/wifi-manager/network_wifi.c
+index 3412d21..bbc5f61 100644
+--- a/components/wifi-manager/network_wifi.c
++++ b/components/wifi-manager/network_wifi.c
+@@ -1158,6 +1158,11 @@ esp_err_t network_wifi_connect(const char* ssid, const char* password) {
+     esp_wifi_disconnect();
+ 
+     config.sta.scan_method = WIFI_ALL_CHANNEL_SCAN;
++    // WPA3 / WPA2-WPA3 transition networks: advertise PMF (802.11w) and accept both SAE
++    // password element methods. Without PMF capability WPA3 networks refuse the ESP32.
++    config.sta.pmf_cfg.capable = true;
++    config.sta.pmf_cfg.required = false;
++    config.sta.sae_pwe_h2e = WPA3_SAE_PWE_BOTH;
+     if ((err = esp_wifi_set_config(WIFI_IF_STA, &config)) != ESP_OK) {
+         ESP_LOGE(TAG, "Failed to set STA configuration. Error %s", esp_err_to_name(err));
+     }

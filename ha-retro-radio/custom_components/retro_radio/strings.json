@@ -1,0 +1,31 @@
+{
+  "config": {
+    "flow_title": "{name}",
+    "step": {
+      "user": {
+        "title": "Add a retro radio",
+        "description": "Radios on your network are found automatically. Use this only if yours was not discovered.",
+        "data": {
+          "host": "Host or IP address",
+          "port": "Port of the radio control page"
+        },
+        "data_description": {
+          "host": "The radio's IP address, e.g. 192.168.1.243",
+          "port": "80, or 8080 if the control page is still on its default port"
+        }
+      },
+      "zeroconf_confirm": {
+        "title": "Retro radio found",
+        "description": "Add {name} to Home Assistant?"
+      }
+    },
+    "error": {
+      "cannot_connect": "Could not reach the radio's control page. Check the address and port."
+    },
+    "abort": {
+      "already_configured": "This radio is already added.",
+      "not_ipv4": "Only IPv4 addresses are supported.",
+      "no_id": "The discovered device did not identify itself as a radio."
+    }
+  }
+}

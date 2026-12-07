@@ -1,0 +1,76 @@
+# Home Assistant package for the squeezelite-esp32 radio add-on.
+#
+# 1. In configuration.yaml (once):
+#      homeassistant:
+#        packages: !include_dir_named packages
+# 2. Put this file in <config>/packages/retro_radio.yaml
+# 3. Replace 192.168.1.243 with the radio's IP (use a fixed DHCP lease).
+#    If the radio page is still on port 8080, use http://192.168.1.243:8080/...
+# 4. Restart Home Assistant -> media_player.retro_radio
+
+rest:
+  - resource: http://192.168.1.243/api/status
+    scan_interval: 5
+    sensor:
+      - name: Retro radio
+        unique_id: retro_radio_status
+        value_template: "{{ value_json.state }}"
+        json_attributes: [station, volume, external, stations]
+      - name: Retro radio volume
+        unique_id: retro_radio_volume
+        value_template: "{{ value_json.volume / 100 }}"
+      - name: Retro radio station
+        unique_id: retro_radio_station
+        value_template: "{{ value_json.stations[value_json.station] }}"
+
+rest_command:
+  retro_radio:
+    url: "http://192.168.1.243/api/cmd?action={{ action }}{% if value is defined %}&value={{ value }}{% endif %}"
+    method: post
+
+media_player:
+  - platform: universal
+    name: Retro radio
+    unique_id: retro_radio_player
+    state_template: >
+      {% set s = states('sensor.retro_radio') %}
+      {% if s in ['playing', 'tuning', 'retrying'] %}playing
+      {% elif state_attr('sensor.retro_radio', 'external') == 'playing' %}on
+      {% else %}idle{% endif %}
+    attributes:
+      volume_level: sensor.retro_radio_volume
+      source: sensor.retro_radio_station
+      source_list: sensor.retro_radio|stations
+    commands:
+      turn_on:
+        action: rest_command.retro_radio
+        data: { action: play }
+      turn_off:
+        action: rest_command.retro_radio
+        data: { action: stop }
+      media_play:
+        action: rest_command.retro_radio
+        data: { action: play }
+      media_pause:
+        action: rest_command.retro_radio
+        data: { action: stop }
+      media_play_pause:
+        action: rest_command.retro_radio
+        data: { action: toggle }
+      media_next_track:
+        action: rest_command.retro_radio
+        data: { action: next }
+      media_previous_track:
+        action: rest_command.retro_radio
+        data: { action: prev }
+      volume_set:
+        action: rest_command.retro_radio
+        data:
+          action: volume
+          value: "{{ (volume_level * 100) | int }}"
+      select_source:
+        action: rest_command.retro_radio
+        data:
+          action: station
+          value: >
+            {% for s in state_attr('sensor.retro_radio', 'stations') %}{% if s == source %}{{ loop.index0 }}{% endif %}{% endfor %}

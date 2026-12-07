@@ -1,0 +1,13 @@
+{
+  "domain": "retro_radio",
+  "name": "Retro Radio",
+  "codeowners": [],
+  "config_flow": true,
+  "dependencies": [],
+  "documentation": "https://github.com/",
+  "integration_type": "device",
+  "iot_class": "local_polling",
+  "requirements": [],
+  "version": "1.0.0",
+  "zeroconf": ["_retroradio._tcp.local."]
+}

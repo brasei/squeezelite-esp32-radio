@@ -1,0 +1,31 @@
+{
+  "config": {
+    "flow_title": "{name}",
+    "step": {
+      "user": {
+        "title": "Retro-radio toevoegen",
+        "description": "Radio's op je netwerk worden automatisch gevonden. Gebruik dit alleen als de jouwe niet gevonden is.",
+        "data": {
+          "host": "Hostnaam of IP-adres",
+          "port": "Poort van de bedieningspagina"
+        },
+        "data_description": {
+          "host": "Het IP-adres van de radio, bijv. 192.168.1.243",
+          "port": "80, of 8080 als de bedieningspagina nog op de standaardpoort staat"
+        }
+      },
+      "zeroconf_confirm": {
+        "title": "Retro-radio gevonden",
+        "description": "{name} toevoegen aan Home Assistant?"
+      }
+    },
+    "error": {
+      "cannot_connect": "De bedieningspagina van de radio is niet bereikbaar. Controleer adres en poort."
+    },
+    "abort": {
+      "already_configured": "Deze radio is al toegevoegd.",
+      "not_ipv4": "Alleen IPv4-adressen worden ondersteund.",
+      "no_id": "Het gevonden apparaat meldde zich niet als radio."
+    }
+  }
+}

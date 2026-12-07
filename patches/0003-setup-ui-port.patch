@@ -1,0 +1,83 @@
+diff --git a/components/wifi-manager/wifi_manager_http_server.c b/components/wifi-manager/wifi_manager_http_server.c
+index a667676..545c534 100644
+--- a/components/wifi-manager/wifi_manager_http_server.c
++++ b/components/wifi-manager/wifi_manager_http_server.c
+@@ -35,6 +35,9 @@
+ #include "platform_esp32.h"
+ #include "trace.h"
+ #include "tools.h"
++#include "platform_config.h"
++#include "lwip/sockets.h"
++#include "lwip/inet.h"
+ static const char TAG[] = "http_server";
+ 
+ EXT_RAM_ATTR static httpd_handle_t _server;
+@@ -130,6 +133,43 @@ void register_regular_handlers(httpd_handle_t server){
+ 
+ }
+ 
++// Recovery only, when the setup UI is not on port 80: answer every request on port 80
++// with a redirect to the setup UI, so phones' captive-portal checks still find it.
++static esp_err_t port80_redirect(httpd_req_t *req) {
++	struct sockaddr_in6 addr; socklen_t len = sizeof(addr);
++	char ip[INET6_ADDRSTRLEN] = "192.168.4.1", url[80];
++	int fd = httpd_req_to_sockfd(req);
++	if (fd >= 0 && getsockname(fd, (struct sockaddr *)&addr, &len) == 0) {
++		if (addr.sin6_family == AF_INET6 && addr.sin6_addr.un.u32_addr[2] == PP_HTONL(0xffffUL)) {
++			struct in_addr a4; memcpy(&a4, &addr.sin6_addr.un.u32_addr[3], 4); inet_ntoa_r(a4, ip, sizeof(ip));
++		} else if (addr.sin6_family == AF_INET) {
++			inet_ntoa_r(((struct sockaddr_in *)&addr)->sin_addr, ip, sizeof(ip));
++		}
++	}
++	snprintf(url, sizeof(url), "http://%s:%d/", ip, _port);
++	httpd_resp_set_status(req, "302 Found");
++	httpd_resp_set_hdr(req, "Location", url);
++	httpd_resp_set_hdr(req, "Connection", "close");
++	return httpd_resp_send(req, NULL, 0);
++}
++static esp_err_t port80_404(httpd_req_t *req, httpd_err_code_t err) { return port80_redirect(req); }
++static void port80_redirector_start(void) {
++	static httpd_handle_t srv;
++	httpd_config_t c = HTTPD_DEFAULT_CONFIG();
++	c.server_port = 80;
++	c.ctrl_port = 32769;		// the setup UI already uses the default control port
++	c.max_uri_handlers = 2;
++	c.max_open_sockets = 2;
++	c.lru_purge_enable = true;
++	c.stack_size = 3072;
++	c.uri_match_fn = httpd_uri_match_wildcard;
++	c.task_priority = ESP_TASK_PRIO_MIN;
++	if (httpd_start(&srv, &c) != ESP_OK) { ESP_LOGW(TAG, "port 80 redirector not started"); return; }
++	httpd_uri_t any = { .uri = "/*", .method = HTTP_GET, .handler = port80_redirect };
++	httpd_register_uri_handler(srv, &any);
++	httpd_register_err_handler(srv, HTTPD_404_NOT_FOUND, port80_404);
++	ESP_LOGI(TAG, "port 80 redirects to setup UI on port %d", _port);
++}
+ 
+ esp_err_t http_server_start()
+ {
+@@ -153,6 +193,16 @@ esp_err_t http_server_start()
+ 	config.backlog_conn = 1;
+     config.uri_match_fn = httpd_uri_match_wildcard;
+ 	config.task_priority = ESP_TASK_PRIO_MIN;
++	// optional NVS key "http_port" moves this setup UI (e.g. to 8080) so the radio page can
++	// use port 80. Recovery uses the same port, so the browser-upload OTA flow (main app ->
++	// reboot to recovery -> same page uploads the file) keeps working; a small redirector
++	// on port 80 then serves the captive portal, since the radio page does not run there.
++	char *port_cfg = config_alloc_get(NVS_TYPE_STR, "http_port");
++	if (port_cfg) {
++		int p = atoi(port_cfg);
++		if (p > 0 && p < 65536) config.server_port = p;
++		free(port_cfg);
++	}
+ 	_port = config.server_port;
+     //todo:  use the endpoint below to configure session token?
+     // config.open_fn
+@@ -168,6 +218,7 @@ esp_err_t http_server_start()
+ 		MEMTRACE_PRINT_DELTA_MESSAGE("Registering regular handlers");
+     	register_regular_handlers(_server);
+ 		MEMTRACE_PRINT_DELTA_MESSAGE("HTTP Server regular handlers registered");
++		if (is_recovery_running && _port != 80) port80_redirector_start();
+     }
+ 
+     return err;

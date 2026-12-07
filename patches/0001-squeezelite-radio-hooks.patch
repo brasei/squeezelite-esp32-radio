@@ -1,0 +1,235 @@
+diff --git a/components/services/audio_controls.c b/components/services/audio_controls.c
+index dff7cda..a04b503 100644
+--- a/components/services/audio_controls.c
++++ b/components/services/audio_controls.c
+@@ -71,6 +71,15 @@ static actrls_config_t *json_config;
+ cJSON * control_profiles = NULL;
+ static EXT_RAM_ATTR actrls_t default_controls, current_controls;
+ static actrls_hook_t *default_hook, *current_hook;
++static actrls_filter_t *action_filter;
++
++void actrls_set_filter(actrls_filter_t *filter) {
++	action_filter = filter;
++}
++
++static bool action_filtered(actrls_action_e action, bool pressed) {
++	return action_filter && (*action_filter)(action, pressed);
++}
+ static bool default_raw_controls, current_raw_controls;
+ static actrls_ir_handler_t *default_ir_handler, *current_ir_handler;
+ 
+@@ -242,6 +251,7 @@ static void control_handler(void *client, button_event_e event, button_press_e p
+         services_sleep_activate(SLEEP_ONKEY);
+     } else if (action_detail.action != ACTRLS_NONE) {
+ 		ESP_LOGD(TAG, "calling action %u", action_detail.action);
++		if (action_filtered(action_detail.action, event == BUTTON_PRESSED)) return;
+ 		if (current_controls[action_detail.action]) (*current_controls[action_detail.action])(event == BUTTON_PRESSED);
+ 	}	
+ }
+@@ -306,7 +316,7 @@ static void control_rotary_handler(void *client, rotary_event_e event, bool long
+ 		break;
+ 	}
+ 	
+-	if (action != ACTRLS_NONE) (*current_controls[action])(pressed);
++	if (action != ACTRLS_NONE && !action_filtered(action, pressed)) (*current_controls[action])(pressed);
+ }
+ 
+ /****************************************************************************************
+@@ -329,7 +339,7 @@ static void volume_rotary_handler(void *client, rotary_event_e event, bool long_
+ 		break;
+ 	}
+ 	
+-	if (action != ACTRLS_NONE) (*current_controls[action])(pressed);
++	if (action != ACTRLS_NONE && !action_filtered(action, pressed)) (*current_controls[action])(pressed);
+ }
+ 
+ /****************************************************************************************
+diff --git a/components/services/audio_controls.h b/components/services/audio_controls.h
+index ebc8422..5d320d2 100644
+--- a/components/services/audio_controls.h
++++ b/components/services/audio_controls.h
+@@ -24,6 +24,7 @@ typedef void (*actrls_handler)(bool pressed);
+ typedef actrls_handler actrls_t[ACTRLS_MAX - ACTRLS_NONE - 1];
+ typedef bool actrls_hook_t(int gpio, actrls_action_e action, button_event_e event, button_press_e press, bool long_press);
+ typedef bool actrls_ir_handler_t(uint16_t addr, uint16_t cmd);
++typedef bool actrls_filter_t(actrls_action_e action, bool pressed);
+ 
+ // BEWARE any change to struct below must be mapped to actrls_config_map
+ typedef struct {
+@@ -52,6 +53,11 @@ set, whether a release action has been set or not
+ void actrls_set_default(const actrls_t controls, bool raw_controls, actrls_hook_t *hook, actrls_ir_handler_t *ir_handler);
+ void actrls_set(const actrls_t controls, bool raw_controls, actrls_hook_t *hook, actrls_ir_handler_t *ir_handler);
+ void actrls_unset(void);
++
++/* Optional global filter, called before a non-raw action is dispatched to the current
++controls (AirPlay, Spotify, BT). Return true to consume the action.
++*/
++void actrls_set_filter(actrls_filter_t *filter);
+ bool actrls_ir_action(uint16_t addr, uint16_t code);
+ 
+ /* Call this to get the handler for any of the audio actions. It will map to the control specific
+diff --git a/components/squeezelite/CMakeLists.txt b/components/squeezelite/CMakeLists.txt
+index 7d1ba61..0d2d0ed 100644
+--- a/components/squeezelite/CMakeLists.txt
++++ b/components/squeezelite/CMakeLists.txt
+@@ -18,6 +18,7 @@ idf_component_register( SRC_DIRS . external ac101 tas57xx wm8978
+ 						 			tools
+ 						 			audio
+ 									led_strip
++									radio
+ 									_override
+ 						 			${target_requires}                                    
+ 						EMBED_FILES vu_s.data arrow.data
+diff --git a/components/squeezelite/decode_external.c b/components/squeezelite/decode_external.c
+index 09bc0f4..81b06ad 100644
+--- a/components/squeezelite/decode_external.c
++++ b/components/squeezelite/decode_external.c
+@@ -16,6 +16,8 @@
+ #endif
+ #include "platform_config.h"
+ #include "squeezelite.h"
++#include "radio.h"
++#include "audio_controls.h"
+ 
+ 
+ #if CONFIG_BT_SINK
+@@ -62,6 +64,38 @@ extern struct buffer *outputbuf;
+ // this is the only system-wide loglevel variable
+ extern log_level loglevel;
+ 
++/****************************************************************************************
++ * Local radio support (components/radio)
++ * - an external sink that starts playing takes the player from the radio
++ * - play/pause while an external sink is paused hands the player back to the radio
++ */
++static volatile bool sink_playing;
++static u32_t bt_rate = 44100;
++
++static bool __attribute__((unused)) yield_to_sink(const char *who) {
++	if (output.external) return false;				// another external sink owns the player
++	if (!radio_preempt()) return false;				// radio not active (or a real LMS): upstream behaviour
++	LOG_INFO("radio yields to %s", who);
++	for (int i = 0; i < 50 && output.state > OUTPUT_STOPPED; i++) usleep(20000);
++	if (output.state > OUTPUT_STOPPED) LOG_WARN("radio did not stop in time for %s", who);
++	return output.state <= OUTPUT_STOPPED;
++}
++
++static radio_sink_state_t radio_sink_state(void) {
++	if (!output.external) return RADIO_SINK_NONE;
++	return sink_playing ? RADIO_SINK_PLAYING : RADIO_SINK_IDLE;
++}
++
++static bool radio_control_filter(actrls_action_e action, bool pressed) {
++	if (action != ACTRLS_TOGGLE && action != ACTRLS_PLAY && action != KNOB_PUSH) return false;
++	if (!output.external || sink_playing) return false;		// nothing paused: normal handling
++	if (pressed) {
++		LOG_INFO("play pressed while external sink %d is paused, back to radio", output.external);
++		radio_takeover();
++	}
++	return true;
++}
++
+ /****************************************************************************************
+  * Common sink data handler
+  */
+@@ -133,12 +167,17 @@ static void bt_sink_data_handler(const uint8_t *data, uint32_t len) {
+  */
+ static bool bt_sink_cmd_handler(bt_sink_cmd_t cmd, va_list args) 
+ {
++	if (cmd == BT_SINK_AUDIO_STARTED || cmd == BT_SINK_PLAY) yield_to_sink("Bluetooth");
++
+ 	// don't LOCK_O as there is always a chance that LMS takes control later anyway
+ 	if (output.external != DECODE_BT && output.state > OUTPUT_STOPPED) {
+ 		LOG_WARN("Cannot use BT sink while LMS/AirPlay/CSpot are controlling player %d", output.external);
+ 		return false;
+ 	} 	
+ 
++	if (cmd == BT_SINK_PLAY) sink_playing = true;
++	else if ((cmd == BT_SINK_PAUSE || cmd == BT_SINK_STOP || cmd == BT_SINK_AUDIO_STOPPED) && output.external == DECODE_BT) sink_playing = false;
++
+ 	LOCK_D;
+ 
+ 	if (cmd != BT_SINK_VOLUME) LOCK_O;
+@@ -147,7 +186,7 @@ static bool bt_sink_cmd_handler(bt_sink_cmd_t cmd, va_list args)
+ 	case BT_SINK_AUDIO_STARTED:
+ 		_buf_flush(outputbuf);
+ 		_buf_limit(outputbuf, 0);
+-		output.next_sample_rate = output.current_sample_rate = va_arg(args, u32_t);
++		output.next_sample_rate = output.current_sample_rate = bt_rate = va_arg(args, u32_t);
+ 		output.external = DECODE_BT;
+ 		output.state = OUTPUT_STOPPED;
+ 		output.frames_played = 0;
+@@ -163,6 +202,16 @@ static bool bt_sink_cmd_handler(bt_sink_cmd_t cmd, va_list args)
+ 		}	
+ 		break;
+ 	case BT_SINK_PLAY:
++		if (output.external != DECODE_BT) {
++			// radio took over while the phone kept its A2DP stream open: take the player back
++			_buf_flush(outputbuf);
++			_buf_limit(outputbuf, 0);
++			output.next_sample_rate = output.current_sample_rate = bt_rate;
++			output.external = DECODE_BT;
++			output.frames_played = 0;
++			if (decode.state != DECODE_STOPPED) decode.state = DECODE_ERROR;
++			LOG_INFO("BT sink re-acquired");
++		}
+ 		output.state = OUTPUT_RUNNING;
+ 		LOG_INFO("BT play");
+ 		break;
+@@ -178,7 +227,7 @@ static bool bt_sink_cmd_handler(bt_sink_cmd_t cmd, va_list args)
+ 		LOG_INFO("BT pause, just silence");
+ 		break;
+ 	case BT_SINK_RATE:
+-		output.next_sample_rate = output.current_sample_rate = va_arg(args, u32_t);
++		output.next_sample_rate = output.current_sample_rate = bt_rate = va_arg(args, u32_t);
+ 		LOG_INFO("Setting BT sample rate %u", output.next_sample_rate);
+ 		break;
+ 	case BT_SINK_VOLUME: {
+@@ -215,12 +264,17 @@ static void raop_sink_data_handler(const uint8_t *data, uint32_t len, u32_t play
+  */
+ static bool raop_sink_cmd_handler(raop_event_t event, va_list args)
+ {
++	if (event == RAOP_SETUP || event == RAOP_STREAM || event == RAOP_PLAY) yield_to_sink("AirPlay");
++
+ 	// don't LOCK_O as there is always a chance that LMS takes control later anyway
+ 	if (output.external != DECODE_RAOP && output.state > OUTPUT_STOPPED) {
+ 		LOG_WARN("Cannot use Airplay sink while LMS/BT/CSpot are controlling player %d", output.external);
+ 		return false;
+ 	} 	
+ 
++	if (event == RAOP_PLAY || event == RAOP_RESUME) sink_playing = true;
++	else if ((event == RAOP_PAUSE || event == RAOP_STOP || event == RAOP_FLUSH) && output.external == DECODE_RAOP) sink_playing = false;
++
+ 	LOCK_D;
+ 	
+ 	if (event != RAOP_VOLUME) LOCK_O;
+@@ -358,12 +412,18 @@ static uint32_t cspot_sink_data_handler(const uint8_t *data, uint32_t len) {
+ 
+ static bool cspot_cmd_handler(cspot_event_t cmd, va_list args) 
+ {
++	// CSPOT_BUSY is asked when the Spotify app selects this device: yield so it is accepted
++	if (cmd == CSPOT_BUSY || cmd == CSPOT_START || cmd == CSPOT_PLAY) yield_to_sink("Spotify");
++
+ 	// don't LOCK_O as there is always a chance that LMS takes control later anyway
+ 	if (output.external != DECODE_CSPOT && output.state > OUTPUT_STOPPED) {
+ 		LOG_WARN("Cannot use CSpot sink while LMS/BT/Airplay are controlling player %d", output.external);
+ 		return false;
+ 	} 	
+ 
++	if (cmd == CSPOT_PLAY) sink_playing = true;
++	else if (cmd == CSPOT_DISC || ((cmd == CSPOT_PAUSE || cmd == CSPOT_STOP) && output.external == DECODE_CSPOT)) sink_playing = false;
++
+ 	LOCK_D;
+ 	
+ 	if (cmd != CSPOT_VOLUME) LOCK_O;
+@@ -481,6 +541,10 @@ void register_external(void) {
+ 		}	
+ 	}	
+ #endif	
++
++	// standalone radio (local slimproto server), see components/radio
++	radio_init(radio_sink_state);
++	actrls_set_filter(radio_control_filter);
+ }
+ 
+ void deregister_external(void) {

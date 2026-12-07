@@ -1,0 +1,26 @@
+diff --git a/main/CMakeLists.txt b/main/CMakeLists.txt
+index cbb7d48..3a53038 100644
+--- a/main/CMakeLists.txt
++++ b/main/CMakeLists.txt
+@@ -1,4 +1,4 @@
+ idf_component_register(SRC_DIRS . 
+-					PRIV_REQUIRES _override esp_common wifi-manager pthread squeezelite-ota platform_console telnet display targets led_strip
++					PRIV_REQUIRES _override esp_common wifi-manager pthread squeezelite-ota platform_console telnet display targets led_strip radio
+ 					LDFRAGMENTS "linker.lf"                                            
+                     	)
+diff --git a/main/esp_app_main.c b/main/esp_app_main.c
+index 37ffe96..b3d490b 100644
+--- a/main/esp_app_main.c
++++ b/main/esp_app_main.c
+@@ -276,7 +276,11 @@ void register_default_with_mac(const char* key,  char* defval) {
+ 	}
+ }
+ 
++extern void radio_register_defaults(void);
+ void register_default_nvs(){
++	// board defaults from components/radio/radio_defaults.h first, so they win over the
++	// generic ones below; existing keys are never overwritten
++	radio_register_defaults();
+ #ifdef CONFIG_CSPOT_SINK
+ 	register_default_string_val("enable_cspot", STR(CONFIG_CSPOT_SINK));
+ 	cJSON * cspot_config=config_alloc_get_cjson("cspot_config");
