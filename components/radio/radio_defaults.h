@@ -12,7 +12,7 @@ typedef struct { const char *key, *value; } radio_default_t;
 /* GitHub repo ("user/repo") whose releases the setup UI lists under "Check for updates".
  * Empty: keep squeezelite-esp32's own release list. */
 #ifndef RADIO_RELEASE_REPO
-#define RADIO_RELEASE_REPO "brasei/squeezelite-esp32-radio"
+#define RADIO_RELEASE_REPO ""
 #endif
 
 static const radio_default_t radio_defaults[] = {

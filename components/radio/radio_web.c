@@ -9,6 +9,9 @@
  *   GET  /api/settings {"time","synced","tz","reboot","schedule":[{days,start,stop,station}],"stations"}
  *   POST /api/settings body: schedule=..&reboot=0|1&tz=..
  *
+ *   The station search on the page runs in the browser against api.radio-browser.info;
+ *   the radio itself only receives the chosen URL through /api/custom.
+ *
  * The page is announced over mDNS as _retroradio._tcp (TXT: id, name, api) so Home
  * Assistant (custom integration "retro_radio") discovers the radio without an IP address.
  *
@@ -87,9 +90,11 @@ static const char page[] =
 "label{display:flex;justify-content:space-between;color:var(--muted);font-size:.9rem;margin-bottom:10px}"
 "input[type=range]{width:100%;accent-color:var(--accent);height:28px}"
 "#note{color:var(--muted);font-size:.85rem;margin-top:8px;min-height:1em}"
-"input[type=text],input[type=url]{width:100%;padding:12px;margin:0 0 8px;font-size:1rem;border:1px solid var(--line);border-radius:10px;background:transparent;color:var(--fg)}"
+"input[type=text],input[type=url],input[type=search]{width:100%;padding:12px;margin:0 0 8px;font-size:1rem;border:1px solid var(--line);border-radius:10px;background:transparent;color:var(--fg)}"
 ".row{display:flex;gap:8px}.row button{flex:1;padding:12px;font-size:1rem;border-radius:10px;cursor:pointer;border:1px solid var(--line);background:transparent;color:var(--fg)}"
 ".row button.pri{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}#cmsg{color:var(--muted);font-size:.85rem;min-height:1em;margin-top:8px}"
+".res{padding:10px 14px;margin-bottom:6px}.res b{display:block;font-weight:600}.res small{display:block;color:var(--muted);font-size:.8rem;margin-top:2px}"
+"#res{margin-bottom:8px}.or{color:var(--muted);font-size:.85rem;margin:4px 0 8px}"
 "</style></head><body><main><h1>Radio</h1>"
 "<div class=\"card\"><div id=\"now\">&nbsp;</div><div id=\"state\"></div>"
 "<button id=\"play\">&nbsp;</button></div>"
@@ -97,6 +102,9 @@ static const char page[] =
 "<input id=\"vol\" type=\"range\" min=\"0\" max=\"100\"><div id=\"note\"></div></div>"
 "<div class=\"card\" id=\"list\"></div>"
 "<div class=\"card\"><label><span>Own stream</span></label>"
+"<div class=\"row\"><input id=\"q\" type=\"search\" placeholder=\"Search station, e.g. Radio 538\" style=\"margin:0\"><button id=\"qb\" style=\"flex:0 0 auto;padding:12px 16px\">Search</button></div>"
+"<div id=\"res\" style=\"margin-top:8px\"></div>"
+"<div class=\"or\">Or enter a stream yourself:</div>"
 "<input id=\"cname\" type=\"text\" maxlength=\"30\" placeholder=\"Name\">"
 "<input id=\"curl\" type=\"url\" placeholder=\"http://...\">"
 "<div class=\"row\"><button class=\"pri\" id=\"csave\">Save &amp; play</button><button id=\"cdel\">Remove</button></div>"
@@ -127,6 +135,21 @@ static const char page[] =
 "if(r.ok){$('cmsg').textContent=u?'Saved, tuning in\\u2026':'Removed';show(await r.json())}else $('cmsg').textContent=await r.text()}catch(e){}}"
 "$('csave').onclick=()=>{const u=$('curl').value.trim();if(!/^https?:\\/\\//i.test(u)){$('cmsg').textContent='Enter a URL starting with http://';return}custom(u)};"
 "$('cdel').onclick=()=>{$('cname').value='';$('curl').value='';custom('')};"
+"const RB=['all','de1','fi1','de2'],OK=/^(MP3|AAC|AAC\\+|OGG|FLAC|OPUS)$/i;"
+"async function rbq(q){for(const h of RB){try{const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),6000);"
+"const r=await fetch('https://'+h+'.api.radio-browser.info/json/stations/search?limit=40&hidebroken=true&order=clickcount&reverse=true&name='+encodeURIComponent(q),{signal:ac.signal});"
+"clearTimeout(tm);if(r.ok)return{h,d:await r.json()}}catch(e){}}return null}"
+"async function search(){const q=$('q').value.trim(),o=$('res');o.innerHTML='';if(q.length<2)return;"
+"$('cmsg').textContent='Searching…';const r=await rbq(q);$('cmsg').textContent='';"
+"if(!r){$('cmsg').textContent='Station search not reachable, enter the stream below';return}"
+"const l=r.d.filter(x=>!x.hls&&OK.test(x.codec)&&(x.url_resolved||x.url).length<256).slice(0,10);"
+"if(!l.length){$('cmsg').textContent='Nothing found, enter the stream below';return}"
+"l.forEach(x=>{const b=document.createElement('button'),n=x.name.replace(/[|;\\s]+/g,' ').trim().slice(0,30);b.className='st res';"
+"b.innerHTML='<b></b><small></small>';b.firstChild.textContent=n;"
+"b.lastChild.textContent=[x.countrycode,x.codec,x.bitrate?x.bitrate+' kbps':''].filter(Boolean).join(' · ');"
+"b.onclick=()=>{$('cname').value=n;$('curl').value=x.url_resolved||x.url;o.innerHTML='';"
+"fetch('https://'+r.h+'.api.radio-browser.info/json/url/'+x.stationuuid).catch(()=>{});custom($('curl').value)};o.appendChild(b)})}"
+"$('qb').onclick=search;$('q').onkeydown=e=>{if(e.key==='Enter')search()};"
 "async function poll(){try{const r=await fetch('/api/status');if(r.ok)show(await r.json())}catch(e){}}"
 "$('play').onclick=()=>cmd(S&&['playing','tuning','retrying'].includes(S.state)?'stop':'play');"
 "const vol=$('vol');vol.oninput=()=>{drag=true;$('vv').textContent=vol.value;clearTimeout(t);t=setTimeout(()=>cmd('volume',vol.value),150)};"

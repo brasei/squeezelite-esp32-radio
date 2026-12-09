@@ -237,6 +237,12 @@ or `http://<ip>:8080` on a phone or laptop. It shows:
 - an "Own stream" field where you can paste any http stream URL with a name. "Save &
   play" stores it and tunes in straight away. It then appears as the last station, also
   on the knob (double press), and survives reboots. "Remove" deletes it again.
+  Above it is a station search: type a name and press Search or Enter, and tapping a
+  result saves and plays it as the own stream. The search runs in the phone's browser
+  against the free [radio-browser.info](https://www.radio-browser.info) directory, so
+  it costs the radio nothing. It lists at most 10 stations, most popular first, and
+  skips HLS streams and formats squeezelite can't play. If nothing turns up, fill in the
+  name and URL below it yourself.
 
 It refreshes every 2 seconds, so knob changes show up there too. Volume changes are
 saved just like with the knob.
