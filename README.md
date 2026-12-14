@@ -352,8 +352,12 @@ itself, so you don't have to edit `radio_defaults.h`.
 
 - **Every push to `main`** (and "Run workflow" on the Actions tab): a build you can
   download from that run under Artifacts.
-- **A tag `v…`**: the same build, published as a release for "Check for updates":
-  `git tag v1.0.2 && git push origin v1.0.2`.
+- **A release, from the website:** Actions → Build firmware → Run workflow, fill in a
+  version such as `1.0.3` (and notes if you like) and press Run workflow. It builds and
+  publishes the release for "Check for updates". Leave the version empty to only build.
+- **A release, from git:** push a tag, `git tag v1.0.3 && git push origin v1.0.3`.
+  A release drafted by hand on github.com (Releases → Draft a new release, new tag `v…`)
+  works too: the build attaches the images to it and corrects the title.
 
 A build takes roughly 10–15 minutes. When you move `UPSTREAM_REF` to a newer
 squeezelite-esp32 commit, the patches must still apply; the run stops with an error if

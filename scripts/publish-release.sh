@@ -4,6 +4,7 @@
 #   usage: scripts/publish-release.sh <version> [notes]
 #   env:   REPO = github user/repo (default: <your gh user>/squeezelite-esp32-radio)
 #          SQ   = squeezelite-esp32 source tree (default: ../squeezelite-esp32)
+#          TARGET = commit to tag when the tag doesn't exist yet (default: the default branch)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -35,7 +36,14 @@ cp "$B/squeezelite.bin" "$OUT/retro-radio-$VER.bin"
 # Version ends in -16 (the DEPTH used for the build); platform ESP32 matches the firmware.
 TITLE="retro-radio-$VER-16#v4.3.5#ESP32#main"
 
-gh release create "v$VER" --repo "$REPO" --title "$TITLE" --notes "$NOTES" \
-	"$OUT/retro-radio-$VER-full-flash.zip" "$OUT/retro-radio-$VER.bin"
+ASSETS=("$OUT/retro-radio-$VER-full-flash.zip" "$OUT/retro-radio-$VER.bin")
+if gh release view "v$VER" --repo "$REPO" >/dev/null 2>&1; then
+	# made by hand on github.com ("Draft a new release"): keep its notes, fix the title
+	# so the setup page can read it, and attach the images
+	gh release edit "v$VER" --repo "$REPO" --title "$TITLE"
+	gh release upload "v$VER" --repo "$REPO" --clobber "${ASSETS[@]}"
+else
+	gh release create "v$VER" --repo "$REPO" --title "$TITLE" --notes "$NOTES" ${TARGET:+--target "$TARGET"} "${ASSETS[@]}"
+fi
 rm -rf "$OUT"
 echo "Published v$VER to https://github.com/$REPO/releases"

@@ -1,5 +1,6 @@
-# Builds the firmware on GitHub for every push to main, and publishes a release for the
-# setup page's "Check for updates" when you push a tag like v1.0.2.
+# Builds the firmware on GitHub for every push to main. A release for the setup page's
+# "Check for updates" is published when you push a tag like v1.0.2, or when you start the
+# workflow by hand (Actions -> Build firmware -> Run workflow) with a version filled in.
 name: Build firmware
 
 on:
@@ -7,6 +8,15 @@ on:
     branches: [main]
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version, e.g. 1.0.3 (empty = only build, no release)'
+        required: false
+        default: ''
+      notes:
+        description: 'Release notes'
+        required: false
+        default: ''
 
 permissions:
   contents: write          # needed to create releases
@@ -45,9 +55,16 @@ jobs:
 
       - name: Version
         id: v
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF_NAME#v}"; else v="0.0.$GITHUB_RUN_NUMBER"; fi
+          release=false
+          if [[ -n "$INPUT_VERSION" ]]; then v="${INPUT_VERSION#v}"; release=true
+          elif [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF_NAME#v}"; release=true
+          else v="0.0.$GITHUB_RUN_NUMBER"; fi
+          if [[ ! "$v" =~ ^[0-9]+(\.[0-9]+)*$ ]]; then echo "::error::version must look like 1.0.3"; exit 1; fi
           echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "release=$release" >> "$GITHUB_OUTPUT"
           echo "Building $v"
 
       - name: Build
@@ -68,9 +85,11 @@ jobs:
             sq/build/partition_table/partition-table.bin
 
       - name: Publish release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: steps.v.outputs.release == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           SQ: ../sq
-        run: addon/scripts/publish-release.sh "${{ steps.v.outputs.version }}" "Retro radio firmware ${{ steps.v.outputs.version }}"
+          TARGET: ${{ github.sha }}     # tag the commit that was built
+          NOTES: ${{ inputs.notes }}
+        run: addon/scripts/publish-release.sh "${{ steps.v.outputs.version }}" "${NOTES:-Retro radio firmware ${{ steps.v.outputs.version }}}"
