@@ -168,6 +168,8 @@ Optional radio settings, all strings:
 | `radio_reboot` | `y` | restart at 04:00 when nothing is playing |
 | `radio_tz` | `CET-1CEST,M3.5.0,M10.5.0/3` | time zone (POSIX), Europe/Amsterdam |
 | `radio_ntp` | `pool.ntp.org` | time server |
+| `bt_idle_drop` | `5` | minutes a Bluetooth phone may stay connected without playing before it is disconnected, `0` = never |
+| `bt_reconnect_block` | `2` | minutes a disconnected phone may not reconnect by itself, `0` = no block |
 
 The add-on writes `radio_station` and `radio_volume` itself, and only when the value
 changed: the station 5 s after a change, the volume 30 s after the last change. So
@@ -232,6 +234,22 @@ affected: their volume is set on the phone.
 
 The radio ignores knob presses for 1.5 s after taking over, so the release of that press,
 or an accidental double press, doesn't stop it again.
+
+### Bluetooth as a shared speaker
+
+Only one phone can be connected over Bluetooth, and phones like to stay connected or
+reconnect on their own. `patches/0006-bt-shared-speaker.patch` handles that:
+
+- A phone that is connected but has not played for `bt_idle_drop` minutes (5) is
+  disconnected, and the radio is visible to other phones again.
+- When the knob takes the player back from a paused phone (press while paused), that phone
+  is disconnected too, instead of only being paused.
+- A phone that was disconnected this way can't reconnect by itself for
+  `bt_reconnect_block` minutes (2), so a phone in a bag doesn't grab the speaker again
+  straight away. Other phones can connect immediately.
+- A phone that switches Bluetooth off frees the radio at once (that was already so).
+
+For a speaker at home, set `bt_reconnect_block` to `0` if you switch back and forth a lot.
 
 ## Web page
 

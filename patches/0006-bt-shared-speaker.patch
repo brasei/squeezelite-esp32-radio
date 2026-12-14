@@ -1,0 +1,102 @@
+diff --git a/components/driver_bt/bt_app_sink.c b/components/driver_bt/bt_app_sink.c
+index 70f42fe..5e894f2 100644
+--- a/components/driver_bt/bt_app_sink.c
++++ b/components/driver_bt/bt_app_sink.c
+@@ -25,6 +25,7 @@
+ #include "platform_config.h"
+ #include "freertos/FreeRTOS.h"
+ #include "freertos/task.h"
++#include "freertos/timers.h"
+ #include "tools.h"
+ #include "audio_controls.h"
+ #include "sys/lock.h"
+@@ -72,6 +73,37 @@ static enum { AUDIO_IDLE, AUDIO_CONNECTED, AUDIO_PLAYING } s_audio = AUDIO_IDLE;
+ 
+ static int s_sample_rate;
+ static int tl;
++
++/* Shared speaker: a phone that stays connected without playing is dropped after a while
++ * (NVS bt_idle_drop, minutes, 0 = never), and a dropped or kicked phone may not reconnect
++ * by itself for a while (NVS bt_reconnect_block, minutes), so another phone can connect. */
++static esp_bd_addr_t s_peer, s_blocked;
++static volatile bool s_peer_valid;
++static volatile TickType_t s_last_active, s_block_until;
++static TickType_t s_idle_drop, s_block;
++static TimerHandle_t s_idle_timer;
++
++static void drop_peer(const char *why) {
++	if (!s_peer_valid) return;
++	if (s_block) {
++		memcpy(s_blocked, s_peer, sizeof(s_blocked));
++		s_block_until = xTaskGetTickCount() + s_block;
++	}
++	ESP_LOGI(BT_AV_TAG, "disconnecting %02x:%02x:%02x:%02x:%02x:%02x (%s)",
++	         s_peer[0], s_peer[1], s_peer[2], s_peer[3], s_peer[4], s_peer[5], why);
++	esp_a2d_sink_disconnect(s_peer);
++}
++
++static bool peer_blocked(const uint8_t *bda) {
++	return s_block && memcmp(bda, s_blocked, sizeof(s_blocked)) == 0 &&
++	       (int32_t)(s_block_until - xTaskGetTickCount()) > 0;
++}
++
++static void idle_check(TimerHandle_t t) {
++	if (!s_peer_valid) return;
++	if (s_audio == AUDIO_PLAYING) s_last_active = xTaskGetTickCount();
++	else if (s_idle_drop && xTaskGetTickCount() - s_last_active >= s_idle_drop) drop_peer("connected but idle");
++}
+ static bt_cmd_vcb_t cmd_handler_chain;
+ 
+ #define METADATA_LEN 128
+@@ -146,6 +178,7 @@ void bt_disconnect(void) {
+ 	if (s_audio == AUDIO_PLAYING) esp_avrc_ct_send_passthrough_cmd(tl++ & 0x0f, ESP_AVRC_PT_CMD_STOP, ESP_AVRC_PT_CMD_STATE_PRESSED);
+ 	actrls_unset();
+ 	ESP_LOGD(BT_AV_TAG, "forced disconnection %d", s_audio);
++	drop_peer("player taken back");
+ }
+ 
+ /* update metadata if any */
+@@ -281,9 +314,16 @@ static void bt_av_hdl_a2d_evt(uint16_t event, void *p_param)
+         ESP_LOGD(BT_AV_TAG, "A2DP connection state: %s, [%02x:%02x:%02x:%02x:%02x:%02x]",
+              s_a2d_conn_state_str[a2d->conn_stat.state], bda[0], bda[1], bda[2], bda[3], bda[4], bda[5]);
+         if (a2d->conn_stat.state == ESP_A2D_CONNECTION_STATE_DISCONNECTED) {
++            if (!memcmp(bda, s_peer, sizeof(s_peer))) s_peer_valid = false;
+             esp_bt_gap_set_scan_mode(ESP_BT_CONNECTABLE, ESP_BT_GENERAL_DISCOVERABLE);
+ 			(*bt_app_a2d_cmd_cb)(BT_SINK_DISCONNECTED);
++        } else if (a2d->conn_stat.state == ESP_A2D_CONNECTION_STATE_CONNECTED && peer_blocked(bda)) {
++            ESP_LOGI(BT_AV_TAG, "refusing automatic reconnect of a phone that was just dropped");
++            esp_a2d_sink_disconnect(bda);
+         } else if (a2d->conn_stat.state == ESP_A2D_CONNECTION_STATE_CONNECTED){
++			memcpy(s_peer, bda, sizeof(s_peer));
++			s_last_active = xTaskGetTickCount();
++			s_peer_valid = true;
+ 			abs_volume = -1;
+ 			s_volume = sink_volume;
+             esp_bt_gap_set_scan_mode(ESP_BT_NON_CONNECTABLE, ESP_BT_NON_DISCOVERABLE);
+@@ -577,6 +617,17 @@ void bt_sink_init(bt_cmd_vcb_t cmd_cb, bt_data_cb_t data_cb)
+ 	sink_volume = atol(item);
+ 	free(item);
+ 
++	item = config_alloc_get_default(NVS_TYPE_STR, "bt_idle_drop", "5", 0);
++	s_idle_drop = pdMS_TO_TICKS(atol(item) * 60 * 1000);
++	free(item);
++	item = config_alloc_get_default(NVS_TYPE_STR, "bt_reconnect_block", "2", 0);
++	s_block = pdMS_TO_TICKS(atol(item) * 60 * 1000);
++	free(item);
++	if (s_idle_drop && !s_idle_timer) {
++		s_idle_timer = xTimerCreate("bt_idle", pdMS_TO_TICKS(5000), pdTRUE, NULL, idle_check);
++		if (s_idle_timer) xTimerStart(s_idle_timer, 0);
++	}
++
+     /*
+      * Set default parameters for Legacy Pairing
+      */
+@@ -611,6 +662,8 @@ void bt_sink_init(bt_cmd_vcb_t cmd_cb, bt_data_cb_t data_cb)
+ 
+ void bt_sink_deinit(void)
+ {
++	if (s_idle_timer) { xTimerDelete(s_idle_timer, 0); s_idle_timer = NULL; }
++	s_peer_valid = false;
+ 	bt_app_task_shut_down();
+ }
+ 
