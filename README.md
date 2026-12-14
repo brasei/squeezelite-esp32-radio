@@ -190,7 +190,9 @@ Everything runs on the radio; Home Assistant is not needed.
   - The knob and the radio page keep working normally in between.
 - **Restart at 04:00 when nothing is playing.** Checked by default. If something is
   playing it tries again every minute until 04:59, and it never restarts twice in one
-  night. Pending settings are saved first.
+  night. Pending settings are saved first. After this restart the radio comes back up
+  stopped, even with `radio_autoplay` on. After a power cut or any other restart it starts
+  playing as `radio_autoplay` says.
 - **Advanced: time zone** in POSIX format. The default is Europe/Amsterdam with daylight
   saving time.
 
@@ -212,6 +214,12 @@ Default single-knob layout (`radio_knob = volume`):
 | single press | play / stop (reacts after the 400 ms double-press window) | playing: pause. Paused: back to the radio |
 | double press | next station, wraps around, also starts playback when stopped | playing: pause. Paused: back to the radio |
 | preset buttons 0–9 (`actrls_config`) | select station directly | – |
+
+Turned all the way down, the radio stops by itself after 30 seconds instead of streaming
+silence. Every start (knob, web page, schedule, Home Assistant) raises a volume below 4
+to 4, so a press after that always gives sound. Both values can be changed at build time
+with `-DMIN_START_VOLUME=…` and `-DZERO_VOLUME_STOP_MS=…`. Spotify and Bluetooth are not
+affected: their volume is set on the phone.
 
 ## Switching between radio, Spotify and Bluetooth
 
@@ -334,6 +342,22 @@ set `rel_api` by hand in the NVS editor:
 The repo must be public: the browser and the radio fetch releases without logging in.
 Selecting a release in the list and pressing Flash updates the main firmware only; the
 recovery partition is never written by an update.
+
+## Building on GitHub
+
+`.github/workflows/build.yml` builds the firmware on GitHub with the same Docker image:
+it takes squeezelite-esp32 at the commit in `UPSTREAM_REF`, adds `components/radio`,
+applies the patches and builds. It also sets `RADIO_RELEASE_REPO` to the repository
+itself, so you don't have to edit `radio_defaults.h`.
+
+- **Every push to `main`** (and "Run workflow" on the Actions tab): a build you can
+  download from that run under Artifacts.
+- **A tag `v…`**: the same build, published as a release for "Check for updates":
+  `git tag v1.0.2 && git push origin v1.0.2`.
+
+A build takes roughly 10–15 minutes. When you move `UPSTREAM_REF` to a newer
+squeezelite-esp32 commit, the patches must still apply; the run stops with an error if
+one doesn't.
 
 ## Home Assistant
 

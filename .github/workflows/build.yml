@@ -1,0 +1,76 @@
+# Builds the firmware on GitHub for every push to main, and publishes a release for the
+# setup page's "Check for updates" when you push a tag like v1.0.2.
+name: Build firmware
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write          # needed to create releases
+
+env:
+  UPSTREAM: https://github.com/sle118/squeezelite-esp32
+  # squeezelite-esp32 commit the patches are tested against; move it forward on purpose
+  UPSTREAM_REF: ee1720c7556ffec5f43329aadd47c20546bdbb79
+  IMAGE: sle118/squeezelite-esp32-idfv435
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the add-on
+        uses: actions/checkout@v4
+        with:
+          path: addon
+
+      - name: Get squeezelite-esp32
+        run: |
+          git clone --filter=blob:none "$UPSTREAM" sq
+          git -C sq checkout "$UPSTREAM_REF"
+          git -C sq submodule update --init --recursive --depth 1
+
+      - name: Add the radio component and patches
+        run: |
+          cp -r addon/components/radio sq/components/
+          # "Check for updates" on the radio lists the releases of this repository
+          sed -i "s|^#define RADIO_RELEASE_REPO .*|#define RADIO_RELEASE_REPO \"$GITHUB_REPOSITORY\"|" \
+            sq/components/radio/radio_defaults.h
+          for p in "$GITHUB_WORKSPACE"/addon/patches/*.patch; do
+            echo "applying $(basename "$p")"
+            git -C sq apply "$p"
+          done
+
+      - name: Version
+        id: v
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF_NAME#v}"; else v="0.0.$GITHUB_RUN_NUMBER"; fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "Building $v"
+
+      - name: Build
+        run: |
+          docker run --rm -v "$PWD/sq:/project" -w /project "$IMAGE" bash -c \
+            "cp build-scripts/I2S-4MFlash-sdkconfig.defaults sdkconfig && idf.py build -DDEPTH=16 -DBUILD_NUMBER=${{ steps.v.outputs.version }}-16"
+          sudo chown -R "$(id -u):$(id -g)" sq/build
+
+      - name: Keep the images
+        uses: actions/upload-artifact@v4
+        with:
+          name: retro-radio-${{ steps.v.outputs.version }}
+          path: |
+            sq/build/squeezelite.bin
+            sq/build/recovery.bin
+            sq/build/ota_data_initial.bin
+            sq/build/bootloader/bootloader.bin
+            sq/build/partition_table/partition-table.bin
+
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SQ: ../sq
+        run: addon/scripts/publish-release.sh "${{ steps.v.outputs.version }}" "Retro radio firmware ${{ steps.v.outputs.version }}"

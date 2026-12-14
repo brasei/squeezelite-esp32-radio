@@ -51,6 +51,7 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "esp_system.h"
+#include "esp_attr.h"
 #include "esp_task_wdt.h"
 #include "esp_sntp.h"
 #include <time.h>
@@ -96,6 +97,12 @@ static const char *TAG = "radio";
 #define DEFAULT_OUT_THRESH   10       /* + this many 1/10 s of decoded audio              */
 #define DEFAULT_VOLUME       60
 #define DEFAULT_VOL_STEP     4
+#ifndef MIN_START_VOLUME
+#define MIN_START_VOLUME     4         /* starting the radio raises a lower volume to this   */
+#endif
+#ifndef ZERO_VOLUME_STOP_MS
+#define ZERO_VOLUME_STOP_MS  30000     /* radio at volume 0 this long: stop it               */
+#endif
 #define DEFAULT_HTTP_PORT    8080
 #define MAX_SCHED            8
 #define DEFAULT_TZ           "CET-1CEST,M3.5.0,M10.5.0/3"   /* Europe/Amsterdam */
@@ -248,7 +255,13 @@ static struct {
 	bool     save_station_pending, save_volume_pending;
 	int64_t  t_save_station, t_save_volume;
 	int      saved_station, saved_volume;   /* what NVS holds, to write only changes */
+	int64_t  t_zero_stop;        /* when a radio at volume 0 is stopped, 0 = not pending */
 } R;
+
+/* Survives esp_restart() but not a power cycle: set just before the nightly restart so
+ * the radio comes back up stopped instead of auto-playing at 4 in the morning. */
+#define QUIET_BOOT_MAGIC 0x5171E7B0u
+static RTC_NOINIT_ATTR uint32_t quiet_boot;
 
 /* schedule: start (and optionally stop) per weekday, minutes since midnight */
 typedef struct {
@@ -735,6 +748,12 @@ static void start_station(int idx) {
 	if (!n_stations) return;
 	R.cur = ((idx % n_stations) + n_stations) % n_stations;
 	R.attempts = 0;
+	if (R.volume < MIN_START_VOLUME) {
+		R.volume = MIN_START_VOLUME;
+		send_volume();
+		schedule_save_volume();
+		ESP_LOGI(TAG, "volume raised to %d to start", R.volume);
+	}
 	R.tune_pending = false;
 	R.gen++;
 	schedule_save_station();
@@ -1263,6 +1282,7 @@ static void clock_tick(void) {
 		if (!busy) {
 			ESP_LOGW(TAG, "nightly restart (%02d:%02d, nothing playing)", tm.tm_hour, tm.tm_min);
 			flush_saves();
+			quiet_boot = QUIET_BOOT_MAGIC;
 			vTaskDelay(pdMS_TO_TICKS(1000));
 			esp_restart();
 		}
@@ -1367,6 +1387,18 @@ static void tick(void) {
 
 	if (R.tune_pending && now >= R.t_tune) {
 		start_station(R.cur);
+	}
+
+	/* turned all the way down: stop the stream after a while instead of playing silence */
+	if (radio_active() && R.volume == 0) {
+		if (!R.t_zero_stop) R.t_zero_stop = now + ZERO_VOLUME_STOP_MS;
+		else if (now >= R.t_zero_stop) {
+			ESP_LOGI(TAG, "volume 0 for %d s, stopping", ZERO_VOLUME_STOP_MS / 1000);
+			stop_radio(R_IDLE);
+			R.t_zero_stop = 0;
+		}
+	} else {
+		R.t_zero_stop = 0;
 	}
 
 	if (R.save_station_pending && now >= R.t_save_station) save_station();
@@ -1544,6 +1576,13 @@ void radio_init(radio_sink_cb_t sink_state) {
 	R.prebuffer_kb = cfg_int("radio_prebuffer", DEFAULT_PREBUFFER_KB, 16, 255);
 	R.out_thresh   = cfg_int("radio_out_thresh", DEFAULT_OUT_THRESH, 1, 50);
 	R.autoplay     = cfg_bool("radio_autoplay", true);
+	if (quiet_boot == QUIET_BOOT_MAGIC) {
+		if (esp_reset_reason() == ESP_RST_SW) {
+			ESP_LOGI(TAG, "back from the nightly restart, staying stopped");
+			R.autoplay = false;
+		}
+	}
+	quiet_boot = 0;
 	{
 		char *k = config_alloc_get(NVS_TYPE_STR, "radio_knob");
 		R.knob_volume = !(k && !strcasecmp(k, "tune"));
