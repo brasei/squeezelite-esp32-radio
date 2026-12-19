@@ -52,6 +52,8 @@
 #include "esp_timer.h"
 #include "esp_system.h"
 #include "esp_attr.h"
+#include "esp_netif.h"
+#include "esp_wifi.h"
 #include "esp_task_wdt.h"
 #include "esp_sntp.h"
 #include <time.h>
@@ -99,6 +101,9 @@ static const char *TAG = "radio";
 #define DEFAULT_VOL_STEP     4
 #ifndef MIN_START_VOLUME
 #define MIN_START_VOLUME     4         /* starting the radio raises a lower volume to this   */
+#endif
+#ifndef NET_LOST_RESTART_MS
+#define NET_LOST_RESTART_MS  (5 * 60 * 1000)  /* WiFi gone this long after it worked: restart */
 #endif
 #ifndef ZERO_VOLUME_STOP_MS
 #define ZERO_VOLUME_STOP_MS  30000     /* radio at volume 0 this long: stop it               */
@@ -1371,6 +1376,37 @@ void radio_settings_json(char *buf, size_t len) {
 	if (o < (int)len - 3) snprintf(buf + o, len - o, "]}");
 }
 
+static bool sta_has_ip(void) {
+	esp_netif_t *sta = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+	esp_netif_ip_info_t ip;
+	return sta && esp_netif_get_ip_info(sta, &ip) == ESP_OK && ip.ip.addr != 0;
+}
+
+static bool ap_has_client(void) {
+	wifi_sta_list_t list;
+	return esp_wifi_ap_get_sta_list(&list) == ESP_OK && list.num > 0;
+}
+
+/* The network manager retries a lost WiFi connection, but some routers leave it stuck
+ * (seen after a router restart or channel change) until the power is cycled. If WiFi
+ * worked during this boot and has been gone for NET_LOST_RESTART_MS, restart instead.
+ * Never while a phone plays over Bluetooth or someone uses the setup hotspot; a radio
+ * that was stopped comes back stopped. */
+static void net_watchdog(int64_t now) {
+	static int64_t last_check, last_ok;
+	static bool had_ip;
+	if (now - last_check < 10000) return;
+	last_check = now;
+	if (sta_has_ip()) { last_ok = now; had_ip = true; return; }
+	if (!had_ip || now - last_ok < NET_LOST_RESTART_MS) return;
+	if (ext_playing() || ap_has_client()) { last_ok = now; return; }
+	ESP_LOGW(TAG, "WiFi lost for %d min, restarting", NET_LOST_RESTART_MS / 60000);
+	flush_saves();
+	if (!radio_active()) quiet_boot = QUIET_BOOT_MAGIC;
+	vTaskDelay(pdMS_TO_TICKS(500));
+	esp_restart();
+}
+
 static void tick(void) {
 	int64_t now = now_ms();
 	static int64_t last_hb, last_log;
@@ -1405,6 +1441,7 @@ static void tick(void) {
 	if (R.save_volume_pending && now >= R.t_save_volume) save_volume();
 
 	clock_tick();
+	net_watchdog(now);
 
 	switch (R.state) {
 	case R_RESOLVE:

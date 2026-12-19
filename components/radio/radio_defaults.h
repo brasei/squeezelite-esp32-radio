@@ -32,6 +32,7 @@ static const radio_default_t radio_defaults[] = {
 	{ "radio_reboot",    "y" },
 	{ "radio_tz",        "CET-1CEST,M3.5.0,M10.5.0/3" },
 	{ "radio_ntp",       "pool.ntp.org" },
+	{ "pollmx",          "60" },          /* retry a lost WiFi network at least every minute */
 };
 
 /* names of the services, "%s" becomes the last 4 hex digits of the WiFi MAC address;

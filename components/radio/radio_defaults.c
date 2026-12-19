@@ -21,6 +21,15 @@ void radio_register_defaults(void) {
 	for (int i = 0; i < sizeof(radio_defaults) / sizeof(radio_defaults[0]); i++)
 		register_default(radio_defaults[i].key, radio_defaults[i].value);
 
+	/* squeezelite's own default retries a lost WiFi network at most every 10 minutes; a
+	 * radio should come back sooner, so move that stock value to 1 minute */
+	char *poll = config_alloc_get(NVS_TYPE_STR, "pollmx");
+	if (poll && !strcmp(poll, "600")) {
+		ESP_LOGI("radio", "pollmx 600 -> 60");
+		config_set_value(NVS_TYPE_STR, "pollmx", "60");
+	}
+	free(poll);
+
 	if (RADIO_RELEASE_REPO[0]) register_default("rel_api", "https://api.github.com/repos/" RADIO_RELEASE_REPO "/releases");
 
 	uint8_t mac[6] = { 0 };

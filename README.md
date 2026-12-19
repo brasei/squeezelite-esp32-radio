@@ -168,6 +168,7 @@ Optional radio settings, all strings:
 | `radio_reboot` | `y` | restart at 04:00 when nothing is playing |
 | `radio_tz` | `CET-1CEST,M3.5.0,M10.5.0/3` | time zone (POSIX), Europe/Amsterdam |
 | `radio_ntp` | `pool.ntp.org` | time server |
+| `pollmx` | `60` | seconds between attempts to find a lost WiFi network at most (squeezelite's own default is 600; a stored 600 is moved to 60) |
 | `bt_idle_drop` | `5` | minutes a Bluetooth phone may stay connected without playing before it is disconnected, `0` = never |
 | `bt_reconnect_block` | `2` | minutes a disconnected phone may not reconnect by itself, `0` = no block |
 
@@ -234,6 +235,16 @@ affected: their volume is set on the phone.
 
 The radio ignores knob presses for 1.5 s after taking over, so the release of that press,
 or an accidental double press, doesn't stop it again.
+
+### When WiFi drops
+
+The network manager tries to reconnect by itself, now at least every minute (`pollmx`).
+Some routers still leave the ESP32 hanging after a router restart or a channel change,
+so the radio also keeps watch: if WiFi worked since the last start and has been gone for
+5 minutes, the radio restarts. A radio that was playing starts playing again afterwards,
+one that was stopped stays stopped. It does not restart while a phone plays over
+Bluetooth, while someone is connected to its setup hotspot, or when it never had WiFi
+since starting (for example at a new address, waiting to be set up).
 
 ### Bluetooth as a shared speaker
 
