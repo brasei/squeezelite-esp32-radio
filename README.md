@@ -99,8 +99,8 @@ credentials from NVS. The NVS values take precedence over `client_info.h`:
 
 | key | value |
 |---|---|
-| `spotify_client_id` | the Client ID of your Spotify developer app |
-| `spotify_client_secret` | its Client secret |
+| `spot_client_id` | the Client ID of your Spotify developer app |
+| `spot_secret` | its Client secret |
 
 With the patch you can leave `client_info.h` at its placeholder, so the firmware binary
 contains no secret and can be shared. At boot the log shows
@@ -148,7 +148,7 @@ Service names, with `xxxx` = the last 4 hex digits of the WiFi MAC address:
 All names use hyphens: underscores are not allowed in network host names, and
 `.local` names and DHCP would fail with them.
 
-Not built in: WiFi and `spotify_client_id` / `spotify_client_secret`.
+Not built in: WiFi and `spot_client_id` / `spot_secret`.
 
 Optional radio settings, all strings:
 
@@ -156,7 +156,7 @@ Optional radio settings, all strings:
 |---|---|---|
 | `radio_stations` | built-in KINK, NPO Radio 2, Tukker FM | `Name\|http://url\|fmt;Name\|http://url\|fmt` (fmt `m`/`a`/`o`/`?`) |
 | `radio_prebuffer` | `128` | KB buffered before playback starts (16–255) |
-| `radio_out_thresh` | `10` | extra decoded audio before output starts, in 1/10 s |
+| `radio_outthresh` | `10` | extra decoded audio before output starts, in 1/10 s |
 | `radio_autoplay` | `y` | start the last station on power-up |
 | `radio_vol_step` | `4` | volume change per detent (0–100 scale) |
 | `radio_knob` | `volume` | `volume`: turn = volume, press = play/stop, double press = next station. `tune`: turn = station |
@@ -170,7 +170,7 @@ Optional radio settings, all strings:
 | `radio_ntp` | `pool.ntp.org` | time server |
 | `pollmx` | `60` | seconds between attempts to find a lost WiFi network at most (squeezelite's own default is 600; a stored 600 is moved to 60) |
 | `bt_idle_drop` | `5` | minutes a Bluetooth phone may stay connected without playing before it is disconnected, `0` = never |
-| `bt_reconnect_block` | `2` | minutes a disconnected phone may not reconnect by itself, `0` = no block |
+| `bt_reconn_block` | `2` | minutes a disconnected phone may not reconnect by itself, `0` = no block |
 
 The add-on writes `radio_station` and `radio_volume` itself, and only when the value
 changed: the station 5 s after a change, the volume 30 s after the last change. So
@@ -256,11 +256,11 @@ reconnect on their own. `patches/0006-bt-shared-speaker.patch` handles that:
 - When the knob takes the player back from a paused phone (press while paused), that phone
   is disconnected too, instead of only being paused.
 - A phone that was disconnected this way can't reconnect by itself for
-  `bt_reconnect_block` minutes (2), so a phone in a bag doesn't grab the speaker again
+  `bt_reconn_block` minutes (2), so a phone in a bag doesn't grab the speaker again
   straight away. Other phones can connect immediately.
 - A phone that switches Bluetooth off frees the radio at once (that was already so).
 
-For a speaker at home, set `bt_reconnect_block` to `0` if you switch back and forth a lot.
+For a speaker at home, set `bt_reconn_block` to `0` if you switch back and forth a lot.
 
 ## Web page
 

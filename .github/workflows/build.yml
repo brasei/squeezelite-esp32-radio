@@ -36,6 +36,13 @@ jobs:
         with:
           path: addon
 
+      - name: Check NVS key names
+        run: |
+          # NVS keys are at most 15 characters; a longer one is never saved
+          bad=$(grep -rnoE '(config_alloc_get[a-z_]*|config_set_value|config_set_default|cfg_[a-z]+|register_default|get_nvs_value_alloc)\([^"]*"[A-Za-z0-9_]{16,}"|^[+]?[[:space:]]*\{ *"[A-Za-z0-9_]{16,}"' \
+                addon/components addon/patches || true)
+          if [ -n "$bad" ]; then echo "$bad"; echo "::error::NVS key longer than 15 characters"; exit 1; fi
+
       - name: Get squeezelite-esp32
         run: |
           git clone --filter=blob:none "$UPSTREAM" sq

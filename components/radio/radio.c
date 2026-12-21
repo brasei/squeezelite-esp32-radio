@@ -1612,7 +1612,7 @@ void radio_init(radio_sink_cb_t sink_state) {
 	R.saved_volume = R.volume;
 	R.vol_step     = cfg_int("radio_vol_step", DEFAULT_VOL_STEP, 1, 20);
 	R.prebuffer_kb = cfg_int("radio_prebuffer", DEFAULT_PREBUFFER_KB, 16, 255);
-	R.out_thresh   = cfg_int("radio_out_thresh", DEFAULT_OUT_THRESH, 1, 50);
+	R.out_thresh   = cfg_int("radio_outthresh", DEFAULT_OUT_THRESH, 1, 50);
 	R.autoplay     = cfg_bool("radio_autoplay", true);
 	if (quiet_boot == QUIET_BOOT_MAGIC) {
 		if (esp_reset_reason() == ESP_RST_SW) {

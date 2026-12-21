@@ -17,7 +17,7 @@ index 70f42fe..5e894f2 100644
 +
 +/* Shared speaker: a phone that stays connected without playing is dropped after a while
 + * (NVS bt_idle_drop, minutes, 0 = never), and a dropped or kicked phone may not reconnect
-+ * by itself for a while (NVS bt_reconnect_block, minutes), so another phone can connect. */
++ * by itself for a while (NVS bt_reconn_block, minutes), so another phone can connect. */
 +static esp_bd_addr_t s_peer, s_blocked;
 +static volatile bool s_peer_valid;
 +static volatile TickType_t s_last_active, s_block_until;
@@ -80,7 +80,7 @@ index 70f42fe..5e894f2 100644
 +	item = config_alloc_get_default(NVS_TYPE_STR, "bt_idle_drop", "5", 0);
 +	s_idle_drop = pdMS_TO_TICKS(atol(item) * 60 * 1000);
 +	free(item);
-+	item = config_alloc_get_default(NVS_TYPE_STR, "bt_reconnect_block", "2", 0);
++	item = config_alloc_get_default(NVS_TYPE_STR, "bt_reconn_block", "2", 0);
 +	s_block = pdMS_TO_TICKS(atol(item) * 60 * 1000);
 +	free(item);
 +	if (s_idle_drop && !s_idle_timer) {
