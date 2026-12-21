@@ -61,6 +61,7 @@ class RetroRadioPlayer(CoordinatorEntity[RetroRadioCoordinator], MediaPlayerEnti
             name=coordinator.data.get("name") or entry.title,
             manufacturer="DIY",
             model="squeezelite-esp32 radio",
+            sw_version=coordinator.data.get("version"),
         )
         self._update_attrs()
 

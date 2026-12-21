@@ -52,6 +52,7 @@
 #include "esp_timer.h"
 #include "esp_system.h"
 #include "esp_attr.h"
+#include "esp_ota_ops.h"
 #include "esp_netif.h"
 #include "esp_wifi.h"
 #include "esp_task_wdt.h"
@@ -1017,8 +1018,8 @@ void radio_status_json(char *buf, size_t len) {
 	}
 	char url[300] = "";
 	if (custom_idx >= 0) json_escape(url, sizeof(url), stations[custom_idx].url);
-	if (o < (int)len - 60 - (int)strlen(url))
-		snprintf(buf + o, len - o, "],\"custom\":%d,\"custom_url\":\"%s\",\"setup_port\":%d}", custom_idx, url, radio_setup_port);
+	if (o < (int)len - 110 - (int)strlen(url))
+		snprintf(buf + o, len - o, "],\"custom\":%d,\"custom_url\":\"%s\",\"setup_port\":%d,\"version\":\"%s\"}", custom_idx, url, radio_setup_port, esp_ota_get_app_description()->version);
 	else if (o < (int)len - 3)
 		snprintf(buf + o, len - o, "]}");
 }

@@ -381,6 +381,10 @@ itself, so you don't have to edit `radio_defaults.h`.
 
 - **Every push to `main`** (and "Run workflow" on the Actions tab): a build you can
   download from that run under Artifacts.
+The version you give a build (or `0.0.<run number>` for an ordinary push) is the firmware
+version: it is shown at the bottom of the radio page, in the footer of the setup page
+(`fw: …`), and as the software version of the device in Home Assistant.
+
 - **A release, from the website:** Actions → Build firmware → Run workflow, fill in a
   version such as `1.0.3` (and notes if you like) and press Run workflow. It builds and
   publishes the release for "Check for updates". Leave the version empty to only build.

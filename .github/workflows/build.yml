@@ -69,7 +69,8 @@ jobs:
 
       - name: Build
         run: |
-          docker run --rm -v "$PWD/sq:/project" -w /project "$IMAGE" bash -c \
+          # PROJECT_VER is the firmware version shown on the radio page and the setup page
+          docker run --rm -e PROJECT_VER="${{ steps.v.outputs.version }}" -v "$PWD/sq:/project" -w /project "$IMAGE" bash -c \
             "cp build-scripts/I2S-4MFlash-sdkconfig.defaults sdkconfig && idf.py build -DDEPTH=16 -DBUILD_NUMBER=${{ steps.v.outputs.version }}-16"
           sudo chown -R "$(id -u):$(id -g)" sq/build
 
